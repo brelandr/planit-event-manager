@@ -197,7 +197,7 @@ class TWEC_WooCommerce {
 		if ( empty( $msgs ) ) {
 			return;
 		}
-		throw new \Exception( implode( ' ', array_map( 'wp_strip_all_tags', $msgs ) ) );
+		throw new \Exception( esc_html( implode( ' ', array_map( 'wp_strip_all_tags', $msgs ) ) ) );
 	}
 
 	/**
@@ -668,7 +668,7 @@ class TWEC_WooCommerce {
 		if ( ! self::is_wc_active() || ! self::is_feature_enabled() ) {
 			return;
 		}
-		$raw = isset( $_POST['twec_wc_product_id'] ) ? (string) wp_unslash( $_POST['twec_wc_product_id'] ) : '';
+		$raw = isset( $_POST['twec_wc_product_id'] ) ? sanitize_text_field( wp_unslash( $_POST['twec_wc_product_id'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified at the top of this function by twec_verify_post_nonce_field().
 		$raw = trim( $raw );
 		if ( '' === $raw || '0' === $raw ) {
 			delete_post_meta( $post_id, self::META_PRODUCT_ID );
@@ -701,8 +701,8 @@ class TWEC_WooCommerce {
 				'posts_per_page' => 100,
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
-				'meta_key'       => self::META_PRODUCT_ID,
-				'meta_value'     => (string) $product_id,
+				'meta_key'       => self::META_PRODUCT_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded lookup (100 rows) of events linked to a product.
+				'meta_value'     => (string) $product_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- Bounded lookup (100 rows) of events linked to a product.
 			)
 		);
 		return is_array( $q->posts ) ? array_map( 'intval', $q->posts ) : array();
@@ -903,6 +903,7 @@ class TWEC_WooCommerce {
 				)
 			);
 		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closing php://output CSV stream; WP_Filesystem has no equivalent.
 		fclose( $out );
 		exit;
 	}

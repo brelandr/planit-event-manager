@@ -358,7 +358,7 @@ class TWEC_AI {
 	 */
 	private static function get_editor_post_id() {
 		if ( isset( $_GET['post'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Editor screen context only.
-			$from_get = absint( wp_unslash( $_GET['post'] ) );
+			$from_get = absint( wp_unslash( $_GET['post'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Editor screen context only.
 			if ( $from_get > 0 ) {
 				return $from_get;
 			}
@@ -545,7 +545,7 @@ class TWEC_AI {
 		$post_type = '';
 		$post_id   = 0;
 		if ( isset( $_GET['post'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Editor screen context only.
-			$post_id = absint( wp_unslash( $_GET['post'] ) );
+			$post_id = absint( wp_unslash( $_GET['post'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Editor screen context only.
 		}
 		if ( $post_id > 0 ) {
 			$post_type = (string) get_post_type( $post_id );
@@ -1555,8 +1555,8 @@ class TWEC_AI {
 		printf(
 			/* translators: 1: success count, 2: failed count */
 			esc_html__( 'AI Publish prep finished: %1$d updated, %2$d failed.', 'planit-event-manager' ),
-			$success,
-			$failed
+			absint( $success ),
+			absint( $failed )
 		);
 		if ( $skipped > 0 ) {
 			printf(
@@ -2170,10 +2170,11 @@ class TWEC_AI {
 			array(
 				'restUrl' => esc_url_raw( rest_url( 'planit/v1/ai/event-search' ) ),
 				'i18n'    => array(
-					'loading'  => __( 'Searching events…', 'planit-event-manager' ),
-					'empty'    => __( 'No matching events found. Try different words.', 'planit-event-manager' ),
-					'error'    => __( 'Search failed. Please try again.', 'planit-event-manager' ),
-					'results'  => __( '%d events found', 'planit-event-manager' ),
+					'loading'   => __( 'Searching events…', 'planit-event-manager' ),
+					'empty'     => __( 'No matching events found. Try different words.', 'planit-event-manager' ),
+					'error'     => __( 'Search failed. Please try again.', 'planit-event-manager' ),
+					/* translators: %d: number of matching events. */
+					'results'   => __( '%d events found', 'planit-event-manager' ),
 					'oneResult' => __( '1 event found', 'planit-event-manager' ),
 				),
 			)

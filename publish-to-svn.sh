@@ -111,6 +111,9 @@ rsync -av --progress \
     --exclude='*.md' \
     . "${TEMP_DIR}/${PLUGIN_NAME}/"
 
+# Never publish nested zip archives to WordPress.org SVN.
+find "${TEMP_DIR}/${PLUGIN_NAME}" -type f -name '*.zip' -delete
+
 echo ""
 echo "Step 3: Copying files to SVN trunk..."
 cd "${LOCAL_SVN_DIR}"

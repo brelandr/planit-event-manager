@@ -1,0 +1,34 @@
+# Local / CI Plugin Check exclusions (release zip already omits these).
+# See: wp plugin check … --use-pcpignore
+.git/
+.github/
+.cursor/
+.vscode/
+.idea/
+node_modules/
+vendor/
+tests/
+docs/
+Dist/
+dist/
+assets/
+scripts/
+.gitignore
+.DS_Store
+.cursorrules
+.phpunit.result.cache
+.release
+*.md
+*.sh
+*.zip
+phpcs.xml
+phpcs.xml.dist
+phpunit.xml.dist
+composer.json
+composer.lock
+PLUGIN-IDENTIFIER.txt
+release-data.json
+blueprint.json
+LICENSE.txt
+license.txt
+.pcpignore
