@@ -152,7 +152,8 @@ class TWEC_REST {
 		}
 
 		$route = (string) $request->get_route();
-		if ( ! preg_match( '#^/wp/v2/twec_event(?:/(?P<id>\\d+))?#', $route, $rm ) ) {
+		// WordPress matches REST routes case-insensitively, so this pattern must too.
+		if ( ! preg_match( '#^/wp/v2/twec_event(?:/(?P<id>\\d+))?#i', $route, $rm ) ) {
 			return $response;
 		}
 
