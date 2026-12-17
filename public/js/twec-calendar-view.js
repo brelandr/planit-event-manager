@@ -12,6 +12,13 @@
 import * as wpInteractivity from '@wordpress/interactivity';
 
 const { store } = wpInteractivity;
+// WP 6.7+: mark actions that read event.currentTarget / preventDefault as synchronous-capable.
+const twecWithSyncEvent =
+	typeof wpInteractivity.withSyncEvent === 'function'
+		? wpInteractivity.withSyncEvent
+		: function ( callback ) {
+				return callback;
+		  };
 
 /**
  * Mark calendar HTML as trusted for `data-wp-html` (WP 7.2+).
@@ -152,6 +159,14 @@ async function fetchCalendar( state ) {
 			}
 			if ( nextHtml ) {
 				state.calendarHtml = twecTrustCalendarHtml( nextHtml );
+				// WP 7.1.x (and some caches): data-wp-text updates title but data-wp-html
+				// may not replace SSR markup after AJAX. Keep the visible grid in sync.
+				const viewEl = document.querySelector(
+					'.twec-calendar-wrapper[data-wp-interactive="planit/calendar"] .twec-calendar-view'
+				);
+				if ( viewEl ) {
+					viewEl.innerHTML = nextHtml;
+				}
 			}
 			const root = document.querySelector(
 				'.twec-calendar-wrapper[data-wp-interactive="planit/calendar"]'
@@ -182,6 +197,9 @@ async function fetchCalendar( state ) {
  * Do not declare title / calendarHtml / date / ajaxUrl / etc. here.
  * Those come from wp_interactivity_state(). Empty client defaults overwrite the
  * WP 7.2 {"wpServerHtml":true} marker and wipe data-wp-html / data-wp-text.
+ *
+ * Use the destructured `state` closure — WordPress 7.x invokes store actions unbound,
+ * so `this.state` is undefined and month navigation never advances.
  */
 const twecCalendarStoreApis = store( 'planit/calendar', {
 	state: {
@@ -189,11 +207,18 @@ const twecCalendarStoreApis = store( 'planit/calendar', {
 	},
 	actions: {
 		async loadCalendar() {
-			await fetchCalendar( this.state );
+			await fetchCalendar( twecCalendarStoreApis.state );
 		},
-		async navigate( event ) {
-			event.preventDefault();
-			const action = event.currentTarget.getAttribute( 'data-action' );
+		navigate: twecWithSyncEvent( async function ( event ) {
+			if ( event && typeof event.preventDefault === 'function' ) {
+				event.preventDefault();
+			}
+			const btn =
+				( event && event.currentTarget ) ||
+				( event && event.target && event.target.closest
+					? event.target.closest( '[data-action]' )
+					: null );
+			const action = btn ? btn.getAttribute( 'data-action' ) : null;
 			let dir = 0;
 			if ( action === 'prev' ) {
 				dir = -1;
@@ -203,23 +228,35 @@ const twecCalendarStoreApis = store( 'planit/calendar', {
 			if ( ! dir ) {
 				return;
 			}
-			this.state.date = shiftDate( this.state.view, this.state.date, dir );
-			await fetchCalendar( this.state );
-		},
-		async setView( event ) {
-			event.preventDefault();
-			const v = event.currentTarget.getAttribute( 'data-view' );
+			const st = twecCalendarStoreApis.state;
+			st.date = shiftDate( st.view, st.date, dir );
+			await fetchCalendar( st );
+		} ),
+		setView: twecWithSyncEvent( async function ( event ) {
+			if ( event && typeof event.preventDefault === 'function' ) {
+				event.preventDefault();
+			}
+			const btn =
+				( event && event.currentTarget ) ||
+				( event && event.target && event.target.closest
+					? event.target.closest( '[data-view]' )
+					: null );
+			const v = btn ? btn.getAttribute( 'data-view' ) : null;
 			if ( ! v ) {
 				return;
 			}
-			this.state.view = v;
-			await fetchCalendar( this.state );
-		},
-		async today( event ) {
-			event.preventDefault();
-			this.state.date = formatYmd( new Date() );
-			await fetchCalendar( this.state );
-		},
+			const st = twecCalendarStoreApis.state;
+			st.view = v;
+			await fetchCalendar( st );
+		} ),
+		today: twecWithSyncEvent( async function ( event ) {
+			if ( event && typeof event.preventDefault === 'function' ) {
+				event.preventDefault();
+			}
+			const st = twecCalendarStoreApis.state;
+			st.date = formatYmd( new Date() );
+			await fetchCalendar( st );
+		} ),
 	},
 } );
 

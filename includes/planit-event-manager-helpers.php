@@ -311,6 +311,73 @@ function twec_verify_post_nonce_or_die( $field, $action ) {
 }
 
 /**
+ * Whether the current request may see an event's body content.
+ *
+ * Editors who can edit the post always may. Everyone else must satisfy
+ * WordPress password protection (unlocked cookie or no password).
+ *
+ * @param int|WP_Post|null $post Post object or ID.
+ * @return bool
+ */
+function twec_event_content_is_public( $post = null ) {
+	$post = get_post( $post );
+	if ( ! $post instanceof WP_Post ) {
+		return false;
+	}
+	if ( current_user_can( 'edit_post', (int) $post->ID ) ) {
+		return true;
+	}
+	return ! post_password_required( $post );
+}
+
+/**
+ * Plain-text event description safe for public feeds, exports, SEO, and abilities.
+ *
+ * Password-protected events return an empty string unless the viewer can edit
+ * the post or has unlocked the password. Never falls back to raw post_content
+ * for protected posts (avoids leaking body text into ICS/meta/RSS).
+ *
+ * @param int|WP_Post|null     $post Post object or ID.
+ * @param array<string, mixed> $args {
+ *     Optional.
+ *
+ *     @type int $words Max words (0 = no trim).
+ * }
+ * @return string
+ */
+function twec_get_public_event_description( $post = null, $args = array() ) {
+	$post = get_post( $post );
+	if ( ! $post instanceof WP_Post ) {
+		return '';
+	}
+	if ( ! twec_event_content_is_public( $post ) ) {
+		return '';
+	}
+
+	$words = isset( $args['words'] ) ? max( 0, (int) $args['words'] ) : 0;
+	$desc  = '';
+
+	if ( has_excerpt( $post ) ) {
+		$desc = wp_strip_all_tags( (string) get_the_excerpt( $post ) );
+	} elseif ( ! empty( $post->post_content ) ) {
+		$desc = wp_strip_all_tags( (string) $post->post_content );
+	}
+
+	if ( $words > 0 && '' !== $desc ) {
+		$desc = wp_trim_words( $desc, $words, '…' );
+	}
+
+	/**
+	 * Filter the public-safe event description used by feeds, exports, and SEO.
+	 *
+	 * @param string  $desc Description text.
+	 * @param WP_Post $post Event post.
+	 * @param array   $args Args passed to the helper.
+	 */
+	return (string) apply_filters( 'twec_public_event_description', $desc, $post, $args );
+}
+
+/**
  * Verify a $_GET nonce for admin/export links.
  *
  * @param string $action Nonce action name.

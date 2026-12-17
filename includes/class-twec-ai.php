@@ -734,10 +734,11 @@ class TWEC_AI {
 		$cats   = wp_get_post_terms( $post_id, 'twec_event_category', array( 'fields' => 'names' ) );
 		$tags   = wp_get_post_terms( $post_id, 'twec_event_tag', array( 'fields' => 'names' ) );
 		$planit = class_exists( 'TWEC_REST', false ) ? TWEC_REST::get_event_payload( array( 'id' => $post_id ) ) : array();
+		$content_ok = function_exists( 'twec_event_content_is_public' ) ? twec_event_content_is_public( $post ) : ( current_user_can( 'edit_post', $post_id ) || ! post_password_required( $post ) );
 		return array(
 			'title'         => get_the_title( $post ),
-			'excerpt'       => has_excerpt( $post ) ? get_the_excerpt( $post ) : '',
-			'content'       => $post->post_content,
+			'excerpt'       => $content_ok && has_excerpt( $post ) ? get_the_excerpt( $post ) : '',
+			'content'       => $content_ok ? $post->post_content : '',
 			'venue'         => is_string( $venue_name ) ? $venue_name : '',
 			'organizer'     => is_string( $organizer_name ) ? $organizer_name : '',
 			'categories'    => is_array( $cats ) ? $cats : array(),
@@ -767,9 +768,10 @@ class TWEC_AI {
 				$meta[ $key ] = (string) get_post_meta( $post_id, $key, true );
 			}
 		}
+		$content_ok = function_exists( 'twec_event_content_is_public' ) ? twec_event_content_is_public( $post ) : ( current_user_can( 'edit_post', $post_id ) || ! post_password_required( $post ) );
 		return array(
 			'title'     => get_the_title( $post ),
-			'content'   => $post->post_content,
+			'content'   => $content_ok ? $post->post_content : '',
 			'post_type' => $post->post_type,
 			'meta'      => $meta,
 		);

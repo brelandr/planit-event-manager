@@ -77,6 +77,7 @@
 			return;
 		}
 
+		// Requests a signed cancel link by email. Email alone never cancels an RSVP.
 		cancelButton.addEventListener('click', function () {
 			var emailField = formRoot.querySelector('.twec-rsvp-email');
 			var email = emailField
@@ -124,17 +125,10 @@
 						return;
 					}
 
-					var payload = result.body || {};
-					if (!payload.removed) {
-						messageEl.textContent = l10n.cancelNotFound || '';
-						return;
-					}
-
-					if (payload.context === 'waitlist') {
-						messageEl.textContent = l10n.cancelWaitlistRemoved || '';
-					} else {
-						messageEl.textContent = l10n.cancelRsvpRemoved || '';
-					}
+					messageEl.textContent =
+						(result.body && result.body.message) ||
+						l10n.cancelLinkSent ||
+						'';
 				})
 				.catch(function () {
 					messageEl.style.display = 'block';

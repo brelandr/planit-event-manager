@@ -166,13 +166,11 @@ class TWEC_SEO {
 	 * @return array<string, mixed>
 	 */
 	private static function build_event_data( $event_id ) {
-		$title   = wp_strip_all_tags( html_entity_decode( get_the_title( $event_id ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-		$excerpt = has_excerpt( $event_id ) ? get_the_excerpt( $event_id ) : '';
-		$desc    = $excerpt ? wp_strip_all_tags( $excerpt ) : '';
-		$content = get_post_field( 'post_content', $event_id );
-		if ( '' === $desc && $content ) {
-			$desc = wp_strip_all_tags( wp_trim_words( $content, 40, '…' ) );
-		}
+		$title = wp_strip_all_tags( html_entity_decode( get_the_title( $event_id ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+		// Password-protected bodies must not appear in JSON-LD / meta (reported by kta1kri).
+		$desc = function_exists( 'twec_get_public_event_description' )
+			? twec_get_public_event_description( $event_id, array( 'words' => 40 ) )
+			: '';
 
 		$url = get_permalink( $event_id );
 		$img = get_the_post_thumbnail_url( $event_id, 'large' );

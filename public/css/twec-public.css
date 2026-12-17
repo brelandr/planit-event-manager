@@ -53,8 +53,13 @@
     font-size: 14px;
 }
 
-.twec-nav-btn:hover {
+/* Themes (e.g. Astra) set dark :hover text — keep white on blue controls. */
+.twec-calendar-wrapper .twec-nav-btn:hover,
+.twec-calendar-wrapper .twec-nav-btn:focus,
+.twec-calendar-wrapper .twec-nav-btn:focus-visible,
+.twec-calendar-wrapper .twec-nav-btn:active {
     background: #005a87;
+    color: #fff;
 }
 
 .twec-calendar-title {
@@ -89,6 +94,15 @@
     border-color: #0073aa;
 }
 
+.twec-calendar-wrapper .twec-view-btn.active:hover,
+.twec-calendar-wrapper .twec-view-btn.active:focus,
+.twec-calendar-wrapper .twec-view-btn.active:focus-visible,
+.twec-calendar-wrapper .twec-view-btn.active:active {
+    background: #005a87;
+    color: #fff;
+    border-color: #005a87;
+}
+
 .twec-today-btn {
     padding: 8px 16px;
     background: #46b450;
@@ -99,8 +113,12 @@
     font-size: 14px;
 }
 
-.twec-today-btn:hover {
+.twec-calendar-wrapper .twec-today-btn:hover,
+.twec-calendar-wrapper .twec-today-btn:focus,
+.twec-calendar-wrapper .twec-today-btn:focus-visible,
+.twec-calendar-wrapper .twec-today-btn:active {
     background: #3a9a42;
+    color: #fff;
 }
 
 .twec-calendar-loading {
@@ -160,6 +178,7 @@
 .twec-calendar-day-number {
     font-weight: 600;
     margin-bottom: 5px;
+    color: #333; /* Theme gray (~#999) fails contrast on light day cells */
 }
 
 .twec-calendar-day.other-month {
@@ -171,7 +190,9 @@
     background: #e8f4f8;
 }
 
-.twec-calendar-event {
+.twec-calendar-wrapper a.twec-calendar-event,
+.twec-calendar-wrapper a.twec-calendar-event:link,
+.twec-calendar-wrapper a.twec-calendar-event:visited {
     display: block;
     padding: 3px 6px;
     margin: 2px 0;
@@ -186,8 +207,13 @@
     white-space: nowrap;
 }
 
-.twec-calendar-event:hover {
+/* Themes (e.g. Astra `a:hover`) set dark link color — keep white on the blue pill. */
+.twec-calendar-wrapper a.twec-calendar-event:hover,
+.twec-calendar-wrapper a.twec-calendar-event:focus,
+.twec-calendar-wrapper a.twec-calendar-event:focus-visible,
+.twec-calendar-wrapper a.twec-calendar-event:active {
     background: #005a87;
+    color: #fff;
 }
 
 /* Week View */
@@ -230,6 +256,30 @@
     font-size: 11px;
     cursor: pointer;
     overflow: hidden;
+}
+
+/* Theme `a` / `a:hover` colors paint black on the blue pill — keep white. */
+.twec-calendar-wrapper .twec-week-event a,
+.twec-calendar-wrapper .twec-week-event a:link,
+.twec-calendar-wrapper .twec-week-event a:visited,
+.twec-calendar-wrapper .twec-week-event a:hover,
+.twec-calendar-wrapper .twec-week-event a:focus,
+.twec-calendar-wrapper .twec-week-event a:focus-visible,
+.twec-calendar-wrapper .twec-week-event a:active,
+.twec-calendar-wrapper .twec-day-events .twec-week-event a,
+.twec-calendar-wrapper .twec-day-events .twec-week-event a:link,
+.twec-calendar-wrapper .twec-day-events .twec-week-event a:visited,
+.twec-calendar-wrapper .twec-day-events .twec-week-event a:hover,
+.twec-calendar-wrapper .twec-day-events .twec-week-event a:focus,
+.twec-calendar-wrapper .twec-day-events .twec-week-event a:active {
+    color: #fff;
+    text-decoration: none;
+}
+
+.twec-calendar-wrapper .twec-week-event:hover,
+.twec-calendar-wrapper .twec-day-events .twec-week-event:hover {
+    background: #005a87;
+    color: #fff;
 }
 
 /* Day View */
@@ -909,6 +959,14 @@ body.twec-compact-list-dialog-open {
 .twec-calendar-event.featured {
     background: #ff6b35;
     font-weight: 600;
+}
+
+.twec-calendar-wrapper a.twec-calendar-event.featured:hover,
+.twec-calendar-wrapper a.twec-calendar-event.featured:focus,
+.twec-calendar-wrapper a.twec-calendar-event.featured:focus-visible,
+.twec-calendar-wrapper a.twec-calendar-event.featured:active {
+    background: #e55a2b;
+    color: #fff;
 }
 
 .twec-event-item.featured {

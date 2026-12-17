@@ -455,47 +455,34 @@ class TWEC_Payment_Log {
 		$page     = isset( $args['paged'] ) ? max( 1, (int) $args['paged'] ) : 1;
 		$offset   = ( $page - 1 ) * $per_page;
 
-		$where  = array( '1=1' );
-		$params = array();
+		// Bind each filter with its own prepare() so placeholders are never hidden inside {$where_sql}
+		// (avoids PreparedSQLPlaceholders.UnfinishedPrepare / ReplacementsWrongNumber in Plugin Check).
+		$where = '1=1';
 
 		if ( ! empty( $args['event_id'] ) ) {
-			$where[]  = 'event_id = %d';
-			$params[] = (int) $args['event_id'];
+			$where .= $wpdb->prepare( ' AND event_id = %d', (int) $args['event_id'] );
 		}
 		if ( ! empty( $args['gateway'] ) && in_array( $args['gateway'], array( 'stripe', 'paypal' ), true ) ) {
-			$where[]  = 'gateway = %s';
-			$params[] = (string) $args['gateway'];
+			$where .= $wpdb->prepare( ' AND gateway = %s', (string) $args['gateway'] );
 		}
 		if ( ! empty( $args['search'] ) ) {
-			$like     = '%' . $wpdb->esc_like( (string) $args['search'] ) . '%';
-			$where[]  = '(buyer_email LIKE %s OR buyer_name LIKE %s OR gateway_ref LIKE %s)';
-			$params[] = $like;
-			$params[] = $like;
-			$params[] = $like;
+			$like   = '%' . $wpdb->esc_like( (string) $args['search'] ) . '%';
+			$where .= $wpdb->prepare( ' AND (buyer_email LIKE %s OR buyer_name LIKE %s OR gateway_ref LIKE %s)', $like, $like, $like );
 		}
 		if ( ! empty( $args['date_from_gmt'] ) ) {
-			$where[]  = 'paid_at_gmt >= %s';
-			$params[] = (string) $args['date_from_gmt'];
+			$where .= $wpdb->prepare( ' AND paid_at_gmt >= %s', (string) $args['date_from_gmt'] );
 		}
 		if ( ! empty( $args['date_to_gmt'] ) ) {
-			$where[]  = 'paid_at_gmt <= %s';
-			$params[] = (string) $args['date_to_gmt'];
+			$where .= $wpdb->prepare( ' AND paid_at_gmt <= %s', (string) $args['date_to_gmt'] );
 		}
 
-		$where_sql = implode( ' AND ', $where );
-
-		$count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where_sql}";
-		$list_sql  = "SELECT * FROM {$table} WHERE {$where_sql} ORDER BY paid_at_gmt DESC LIMIT %d OFFSET %d";
-		$list_args = array_merge( $params, array( $per_page, $offset ) );
-
-		if ( ! empty( $params ) ) {
-			$count_sql = $wpdb->prepare( $count_sql, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where_sql holds only fixed fragments with %s/%d placeholders; table is escaped.
-		}
-		$list_sql = $wpdb->prepare( $list_sql, $list_args ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Same fixed fragments; values bound here.
-
-		$total = (int) $wpdb->get_var( $count_sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Prepared above when placeholders exist.
-
-		$items = $wpdb->get_results( $list_sql, ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Escaped table name; filter values already prepared above; LIMIT/OFFSET are absint.
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} WHERE {$where}" );
+		$items = $wpdb->get_results(
+			"SELECT * FROM {$table} WHERE {$where} ORDER BY paid_at_gmt DESC LIMIT " . (int) $per_page . ' OFFSET ' . (int) $offset,
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared
 
 		return array(
 			'items' => is_array( $items ) ? $items : array(),
@@ -585,20 +572,27 @@ class TWEC_Payment_Log {
 			);
 		}
 
-		$table = esc_sql( self::table_name() );
+		$table   = esc_sql( self::table_name() );
+		$email_l = strtolower( $email );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Custom payment table; name from helper; dynamic SQL.
-		$count_sql = $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE LOWER(buyer_email) = LOWER(%s)", $email );
-		$total     = (int) $wpdb->get_var( $count_sql );
-
-		$list_sql = $wpdb->prepare(
-			"SELECT * FROM {$table} WHERE LOWER(buyer_email) = LOWER(%s) ORDER BY paid_at_gmt DESC LIMIT %d OFFSET %d",
-			$email,
-			$per_page,
-			$offset
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Escaped table name; email/limit/offset bound via prepare.
+		$total = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$table} WHERE LOWER(buyer_email) = %s",
+				$email_l
+			)
 		);
-		$items    = $wpdb->get_results( $list_sql, ARRAY_A );
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
+
+		$items = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE LOWER(buyer_email) = %s ORDER BY paid_at_gmt DESC LIMIT %d OFFSET %d",
+				$email_l,
+				$per_page,
+				$offset
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		return array(
 			'items' => is_array( $items ) ? $items : array(),
@@ -620,10 +614,11 @@ class TWEC_Payment_Log {
 			return 0;
 		}
 
-		$table = esc_sql( self::table_name() );
+		$table   = esc_sql( self::table_name() );
+		$email_l = strtolower( $email );
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Custom payment table; name from helper.
-		$sql = $wpdb->prepare( "DELETE FROM {$table} WHERE LOWER(buyer_email) = LOWER(%s)", $email );
+		$sql = $wpdb->prepare( "DELETE FROM {$table} WHERE LOWER(buyer_email) = %s", $email_l );
 		$del = (int) $wpdb->query( $sql );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared
 

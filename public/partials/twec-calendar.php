@@ -182,7 +182,7 @@ if ( $twec_use_interactivity ) {
 <?php // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound ?>
 <?php if ( function_exists( 'twec_premium_view_available' ) && twec_premium_view_available( 'rss' ) ) : ?>
 	<div class="twec-calendar-rss-link">
-		<a href="<?php echo esc_url( home_url( '/feed/events' ) ); ?>" class="button"><?php esc_html_e( 'Subscribe to Events RSS Feed', 'planit-event-manager' ); ?></a>
+		<a href="<?php echo esc_url( home_url( '/feed/twec-events' ) ); ?>" class="button"><?php esc_html_e( 'Subscribe to Events RSS Feed', 'planit-event-manager' ); ?></a>
 	</div>
 <?php endif; ?>
 <?php if ( $twec_show_quick_add ) : ?>

@@ -61,7 +61,7 @@
 - ✅ **Event Cost/Price** - Display event pricing
 - ✅ **Event Website** - Link to external event page
 - ✅ **Event Timezone** - Per-event timezone support
-- ✅ **RSS Feed** - Events RSS feed at `/feed/events`
+- ✅ **RSS Feed** - Events RSS feed at `/feed/twec-events/` (must not use bare `events` — collides with `/events/` pages; see security-auditor-lessons §9)
 - ✅ **Recurring Events** - Create repeating events
 - ✅ **Custom Fields** - Add unlimited custom fields
 - ✅ **Event Series** - Group related events

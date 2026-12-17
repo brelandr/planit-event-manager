@@ -60,7 +60,9 @@ class TWEC_Search {
 	public function add_rss_feed() {
 		// RSS feed is a premium feature.
 		if ( TWEC_Premium::is_available( 'rss' ) ) {
-			add_feed( 'events', array( $this, 'events_rss_feed' ) );
+			// Do not use feed slug "events" — it collides with a Page at /events/
+			// via WP's root rule `(feed|…|events)/?$`. Public URL: /feed/twec-events/.
+			add_feed( 'twec-events', array( $this, 'events_rss_feed' ) );
 		}
 	}
 
@@ -76,6 +78,7 @@ class TWEC_Search {
 			array(
 				'post_type'      => 'twec_event',
 				'posts_per_page' => 20,
+				'has_password'   => false, // Public RSS must not list password-protected events.
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Required for event calendar date ordering, optimized with DATE type. Database indexes recommended for production.
 				'meta_key'       => '_twec_event_start_date',
 				'orderby'        => 'meta_value',
@@ -122,8 +125,11 @@ class TWEC_Search {
 						<pubDate><?php echo esc_html( mysql2date( 'D, d M Y H:i:s +0000', $event->post_date_gmt, false ) ); ?></pubDate>
 						<dc:creator><![CDATA[<?php echo esc_html( get_the_author_meta( 'display_name', $event->post_author ) ); ?>]]></dc:creator>
 						<guid isPermaLink="false"><?php echo esc_url( get_the_guid( $event->ID ) ); ?></guid>
-						<description><![CDATA[<?php echo get_the_excerpt( $event->ID ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- RSS function is safe ?>]]></description>
-						<content:encoded><![CDATA[<?php echo apply_filters( 'the_content', $event->post_content ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped,WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- RSS filter output is safe, core WordPress hook ?>]]></content:encoded>
+						<?php
+						$rss_desc = function_exists( 'twec_get_public_event_description' ) ? twec_get_public_event_description( $event ) : '';
+						?>
+						<description><![CDATA[<?php echo esc_html( $rss_desc ); ?>]]></description>
+						<content:encoded><![CDATA[<?php echo esc_html( $rss_desc ); ?>]]></content:encoded>
 						<?php if ( $start_date ) : ?>
 							<event:startDate><?php echo esc_html( gmdate( 'Y-m-d\TH:i:s', strtotime( $start_date ) ) ); ?></event:startDate>
 						<?php endif; ?>

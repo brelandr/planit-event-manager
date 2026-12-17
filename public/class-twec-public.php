@@ -1521,6 +1521,7 @@ class TWEC_Public {
 			'post_status'    => 'publish',
 			'posts_per_page' => 200,
 			'no_found_rows'  => true,
+			'has_password'   => false, // Public subscribe feed must not include password-protected events.
 			'meta_key'       => '_twec_event_start_date', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Bounded query (200 rows) ordered by start date.
 			'orderby'        => 'meta_value',
 			'order'          => 'ASC',
@@ -1547,9 +1548,10 @@ class TWEC_Public {
 			);
 		}
 
-		// Transient key: option version bumps on event save; slug hash keeps category variants separate.
+		// Transient key: option version bumps on event save; plugin version invalidates after password-leak fix.
 		$feed_ver  = absint( get_option( 'planit_pem_ics_feed_ver', 1 ) );
-		$cache_key = 'planit_pem_v' . $feed_ver . '_ics_' . md5( $cat ? $cat : 'all' );
+		$plug_ver  = defined( 'PLANIT_EVENT_MANAGER_VERSION' ) ? (string) PLANIT_EVENT_MANAGER_VERSION : '0';
+		$cache_key = 'planit_pem_v' . $feed_ver . '_p' . $plug_ver . '_ics_' . md5( $cat ? $cat : 'all' );
 
 		$cached_feed = get_transient( $cache_key );
 
@@ -1593,7 +1595,10 @@ class TWEC_Public {
 			echo 'DTSTART:' . gmdate( 'Ymd\THis\Z', strtotime( $start_date ) ) . "\r\n";
 			echo 'DTEND:' . gmdate( 'Ymd\THis\Z', strtotime( $end_date ) ) . "\r\n";
 			echo 'SUMMARY:' . $this->ical_escape( $ev->post_title ) . "\r\n";
-			echo 'DESCRIPTION:' . $this->ical_escape( wp_strip_all_tags( $ev->post_content ) ) . "\r\n";
+			$ics_desc = function_exists( 'twec_get_public_event_description' ) ? twec_get_public_event_description( $ev ) : '';
+			if ( '' !== $ics_desc ) {
+				echo 'DESCRIPTION:' . $this->ical_escape( $ics_desc ) . "\r\n";
+			}
 			// phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
 			$event_url = get_permalink( $event_id );
 			if ( $event_url ) {
@@ -1667,14 +1672,13 @@ class TWEC_Public {
 			return;
 		}
 
-		twec_verify_get_nonce_or_die( 'twec_export_ical' );
-
-		// Public read-only export - no permission check needed, but nonce verification is required.
-		// Access $_GET after nonce verification (WordPress.org security requirement).
-		$event_id = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verified above by twec_verify_get_nonce_or_die().
+		// Access event_id before nonce so the action can be scoped to this event.
+		$event_id = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verified immediately below with event-scoped action.
 		if ( ! $event_id ) {
 			return;
 		}
+
+		twec_verify_get_nonce_or_die( 'twec_export_ical_' . $event_id );
 
 		$event = get_post( $event_id );
 		if ( ! $event || 'twec_event' !== $event->post_type || 'publish' !== $event->post_status ) {
@@ -1699,7 +1703,10 @@ class TWEC_Public {
 		echo 'DTSTART:' . gmdate( 'Ymd\THis', strtotime( $start_date ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iCal format, not HTML
 		echo 'DTEND:' . gmdate( 'Ymd\THis', strtotime( $end_date ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iCal format, not HTML
 		echo 'SUMMARY:' . $this->ical_escape( $event->post_title ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iCal format, not HTML
-		echo 'DESCRIPTION:' . $this->ical_escape( wp_strip_all_tags( $event->post_content ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iCal format, not HTML
+		$ical_desc = function_exists( 'twec_get_public_event_description' ) ? twec_get_public_event_description( $event ) : '';
+		if ( '' !== $ical_desc ) {
+			echo 'DESCRIPTION:' . $this->ical_escape( $ical_desc ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iCal format, not HTML
+		}
 		$event_url = get_permalink( $event_id );
 		if ( $event_url ) {
 			echo 'URL:' . esc_url( $event_url ) . "\r\n";
@@ -1735,14 +1742,12 @@ class TWEC_Public {
 			return;
 		}
 
-		twec_verify_get_nonce_or_die( 'twec_export_google' );
-
-		// Public read-only export - no permission check needed, but nonce verification is required.
-		// Access $_GET after nonce verification (WordPress.org security requirement).
-		$event_id = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verified above by twec_verify_get_nonce_or_die().
+		$event_id = isset( $_GET['event_id'] ) ? absint( wp_unslash( $_GET['event_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce verified immediately below with event-scoped action.
 		if ( ! $event_id ) {
 			return;
 		}
+
+		twec_verify_get_nonce_or_die( 'twec_export_google_' . $event_id );
 
 		$event = get_post( $event_id );
 		if ( ! $event || 'twec_event' !== $event->post_type || 'publish' !== $event->post_status ) {
@@ -1752,10 +1757,11 @@ class TWEC_Public {
 		$start_date = get_post_meta( $event_id, '_twec_event_start_date', true );
 		$end_date   = get_post_meta( $event_id, '_twec_event_end_date', true );
 
+		$gcal_details    = function_exists( 'twec_get_public_event_description' ) ? twec_get_public_event_description( $event ) : '';
 		$url             = 'https://www.google.com/calendar/render?action=TEMPLATE';
 		$url            .= '&text=' . rawurlencode( $event->post_title );
 		$url            .= '&dates=' . gmdate( 'Ymd\THis', strtotime( $start_date ) ) . '/' . gmdate( 'Ymd\THis', strtotime( $end_date ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped - URL parameter, not HTML
-		$url            .= '&details=' . rawurlencode( wp_strip_all_tags( $event->post_content ) );
+		$url            .= '&details=' . rawurlencode( $gcal_details );
 		$event_permalink = get_permalink( $event_id );
 		if ( $event_permalink ) {
 			$url .= '&location=' . rawurlencode( $event_permalink );

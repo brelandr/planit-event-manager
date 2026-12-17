@@ -1,5 +1,20 @@
 == Changelog (earlier releases) ==
 
+= 1.0.29 =
+* Fix: Plugin Check — payment-log list/privacy queries bind filters per clause. Superseded by 1.0.30.
+
+= 1.0.28 =
+* Security: Password-protected event body text gated in feeds/exports/SEO/abilities (kta1kri). Superseded by 1.0.30.
+
+= 1.0.26 =
+* Security: RSVP cancel signed-link fix (kta1kri). Superseded by 1.0.27.
+
+= 1.0.20 =
+* Fix: Plugin Check — escape payment-log table names and build prepared queries safely, unslash and sanitise request input at the point of use, add translators comments, and document intentional direct queries.
+* Fix: Event XML sitemap rewrite rules are now registered before the activation flush so the sitemap URL works immediately after activating.
+* Improve: Event schema helpers (`TWEC_SEO::get_event_data()`, `get_event_schema_entity()`) for SEO plugin adapters; breadcrumb JSON-LD now covers the Event Sitemap page.
+* Improve: Release packaging excludes development files (PHPUnit config and cache, Plugin Check ignore list).
+
 The current release is listed in readme.txt. Older entries are kept here to keep readme.txt small.
 
 = 1.0.19 =

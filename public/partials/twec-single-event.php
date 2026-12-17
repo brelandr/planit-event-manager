@@ -182,19 +182,20 @@ endif;
 					?>
 
 					<?php
+					$twec_export_event_id   = (int) get_the_ID();
 					$twec_ical_export_url   = add_query_arg(
 						array(
 							'twec_export' => 'ical',
-							'event_id'    => get_the_ID(),
-							'_wpnonce'    => wp_create_nonce( 'twec_export_ical' ),
+							'event_id'    => $twec_export_event_id,
+							'_wpnonce'    => wp_create_nonce( 'twec_export_ical_' . $twec_export_event_id ),
 						),
 						home_url()
 					);
 					$twec_google_export_url = add_query_arg(
 						array(
 							'twec_export' => 'google',
-							'event_id'    => get_the_ID(),
-							'_wpnonce'    => wp_create_nonce( 'twec_export_google' ),
+							'event_id'    => $twec_export_event_id,
+							'_wpnonce'    => wp_create_nonce( 'twec_export_google_' . $twec_export_event_id ),
 						),
 						home_url()
 					);

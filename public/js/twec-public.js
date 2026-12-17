@@ -26,22 +26,28 @@
         bindEvents: function() {
             var self = this;
 
-            // View switcher
+            // View switcher (skip Interactivity calendars — those use twec-calendar-view.js).
             $(document).on('click', '.twec-view-btn', function(e) {
-                e.preventDefault();
                 var $btn = $(this);
-                
+                if ($btn.closest('.twec-calendar-wrapper[data-wp-interactive]').length) {
+                    return;
+                }
+                e.preventDefault();
                 // Premium features are simply not shown on frontend, so no need to handle locked buttons
                 self.currentView = $btn.data('view');
-                $('.twec-view-btn').removeClass('active');
+                $('.twec-calendar-wrapper:not([data-wp-interactive]) .twec-view-btn').removeClass('active');
                 $btn.addClass('active');
                 self.loadCalendar();
             });
 
             // Navigation buttons
             $(document).on('click', '.twec-nav-btn', function(e) {
+                var $btn = $(this);
+                if ($btn.closest('.twec-calendar-wrapper[data-wp-interactive]').length) {
+                    return;
+                }
                 e.preventDefault();
-                var action = $(this).data('action');
+                var action = $btn.data('action');
                 if (action === 'prev') {
                     self.navigate(-1);
                 } else if (action === 'next') {
@@ -51,6 +57,10 @@
 
             // Today button
             $(document).on('click', '.twec-today-btn', function(e) {
+                var $btn = $(this);
+                if ($btn.closest('.twec-calendar-wrapper[data-wp-interactive]').length) {
+                    return;
+                }
                 e.preventDefault();
                 self.currentDate = new Date();
                 self.loadCalendar();
@@ -109,11 +119,14 @@
             var self = this;
             var dateStr = this.formatDate(this.currentDate);
             
-            $('.twec-calendar-loading').show();
-            $('.twec-calendar-view').empty();
+            var $wrap = $('.twec-calendar-wrapper:not([data-wp-interactive])').first();
+            if (!$wrap.length) {
+                return;
+            }
+            $wrap.find('.twec-calendar-loading').show();
+            $wrap.find('.twec-calendar-view').empty();
 
             var ticketCta = '0';
-            var $wrap = $('.twec-calendar-wrapper').first();
             if ($wrap.length && typeof $wrap.attr('data-twec-ticket-cta') !== 'undefined') {
                 ticketCta = $wrap.attr('data-twec-ticket-cta') === '1' ? '1' : '0';
             }
@@ -148,7 +161,7 @@
                 data: ajaxData,
                 success: function(response) {
                     if (response.success) {
-                        $('.twec-calendar-title').text(response.data.title);
+                        $wrap.find('.twec-calendar-title').text(response.data.title);
                         var viewHtml =
                             typeof response.data.html === 'string' ? response.data.html : '';
                         var pv =
@@ -166,9 +179,9 @@
                             }
                         }
                         // Server-rendered markup (escaped in PHP) or hydrated from structured grid payload.
-                        $('.twec-calendar-view').html(viewHtml);
+                        $wrap.find('.twec-calendar-view').html(viewHtml);
                         self.events = response.data.events || [];
-                        $('.twec-calendar-loading').hide();
+                        $wrap.find('.twec-calendar-loading').hide();
 
                         if ('map' === self.currentView) {
                             if (response.data.mapMarkers && response.data.mapMarkers.length && typeof window.twecMapHydrateCalendarFromAjax === 'function') {
@@ -178,20 +191,20 @@
                             }
                         }
                     } else {
-                        $('.twec-calendar-loading').hide();
+                        $wrap.find('.twec-calendar-loading').hide();
                         // Escape error message to prevent XSS
                         var errorMessage = response.data && response.data.message ? 
                             self.escapeHtml(response.data.message) : 
                             'Failed to load calendar';
-                        $('.twec-calendar-view').html('<p class="twec-error">' + self.escapeHtml('Error: ') + errorMessage + '</p>');
+                        $wrap.find('.twec-calendar-view').html('<p class="twec-error">' + self.escapeHtml('Error: ') + errorMessage + '</p>');
                         console.error('Calendar AJAX error:', response);
                     }
                 },
                 error: function(xhr, status, error) {
-                    $('.twec-calendar-loading').hide();
+                    $wrap.find('.twec-calendar-loading').hide();
                     // Escape static error message (defense in depth)
                     var errorMsg = self.escapeHtml('Error loading calendar. Please check your browser console for details.');
-                    $('.twec-calendar-view').html('<p class="twec-error">' + errorMsg + '</p>');
+                    $wrap.find('.twec-calendar-view').html('<p class="twec-error">' + errorMsg + '</p>');
                     console.error('Calendar AJAX request failed:', status, error);
                     console.error('Response:', xhr.responseText);
                 }

@@ -428,11 +428,12 @@ class TWEC_Abilities {
 			return new WP_Error( 'twec_ability_forbidden', __( 'You cannot view this event.', 'planit-event-manager' ) );
 		}
 		$payload = class_exists( 'TWEC_REST', false ) ? TWEC_REST::get_event_payload( array( 'id' => $event_id ) ) : array();
+		$content_ok = function_exists( 'twec_event_content_is_public' ) ? twec_event_content_is_public( $post ) : ! post_password_required( $post );
 		return array(
 			'id'           => $event_id,
 			'title'        => get_the_title( $post ),
-			'excerpt'      => has_excerpt( $post ) ? get_the_excerpt( $post ) : '',
-			'content'      => wp_strip_all_tags( (string) $post->post_content ),
+			'excerpt'      => $content_ok && has_excerpt( $post ) ? get_the_excerpt( $post ) : '',
+			'content'      => $content_ok ? wp_strip_all_tags( (string) $post->post_content ) : '',
 			'planit_event' => $payload,
 			'url'          => (string) get_permalink( $post ),
 		);

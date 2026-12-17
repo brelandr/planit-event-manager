@@ -110,7 +110,7 @@ Staff validation of an attendee who RSVPed: confirms the email is on the RSVP li
 | **Rate limiting** | Per logged-in staff user, per clock minute (transient bucket). Default **60** successful nonce checks per minute per user; **429** with code **`rate_limit`** when exceeded. Developer filter: **`twec_rsvp_checkin_rate_limit_per_minute`** (return **`0`** or less to disable). Applies equally to **`/rsvp/checkin`** and **`/rsvp-scan`**. |
 | **Body (JSON)** | **`nonce`** (`wp_rest`), **`event_id`**, **`email`**, **`token`**. |
 | **200 response** | `{ "ok": true, "event_id": <int>, "email": "<email>" }` |
-| **Related** | Public RSVP create: `POST /wp-json/planit/v1/rsvp`. Cancel: `POST /wp-json/planit/v1/rsvp/cancel` (see `TWEC_Premium_Pillars::register_rest`). |
+| **Related** | Public RSVP create: `POST /wp-json/planit/v1/rsvp`. Cancel: `POST /wp-json/planit/v1/rsvp/cancel` (requires signed `token` from email, or staff / matching logged-in email). Request a link: `POST /wp-json/planit/v1/rsvp/cancel-link`. See `TWEC_Premium_Pillars::register_rest`. |
 
 ### Premium vs free packaging
 

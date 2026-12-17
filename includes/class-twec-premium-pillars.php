@@ -18,11 +18,15 @@ class TWEC_Premium_Pillars {
 	const RSVP_WAITLIST_META = 'twec_rsvp_waitlist';
 	const RSVP_TOKEN_META    = 'twec_rsvp_checkin_tokens';
 
+	/** Query arg for signed cancel links from email. */
+	const RSVP_CANCEL_QUERY = 'twec_rsvp_cancel';
+
 	/**
 	 * @return void
 	 */
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register_cpts' ), 9 );
+		add_action( 'template_redirect', array( __CLASS__, 'handle_rsvp_cancel_link' ), 5 );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_rest' ) );
 		add_shortcode( 'twec_submission_form', array( __CLASS__, 'shortcode_submission' ) );
 		add_shortcode( 'twec_rsvp', array( __CLASS__, 'shortcode_rsvp' ) );
@@ -124,11 +128,10 @@ class TWEC_Premium_Pillars {
 				'onList'                => __( "You're on the list.", 'planit-event-manager' ),
 				'rsvpFailed'            => __( 'Could not RSVP.', 'planit-event-manager' ),
 				'networkError'          => __( 'Network error.', 'planit-event-manager' ),
-				'cancelEmailRequired'   => __( 'Enter the email address you used to RSVP so we can remove it.', 'planit-event-manager' ),
-				'cancelFailed'          => __( 'Could not cancel.', 'planit-event-manager' ),
-				'cancelNotFound'        => __( 'No matching RSVP or waitlist entry for that email.', 'planit-event-manager' ),
-				'cancelWaitlistRemoved' => __( "You've been removed from the waitlist.", 'planit-event-manager' ),
-				'cancelRsvpRemoved'     => __( 'Your RSVP has been cancelled.', 'planit-event-manager' ),
+				'cancelEmailRequired' => __( 'Enter the email address you used to RSVP.', 'planit-event-manager' ),
+				'cancelFailed'        => __( 'Could not send a cancel link.', 'planit-event-manager' ),
+				'cancelLinkSent'      => __( 'If that email is on the list for this event, we sent a cancel link. Check your inbox.', 'planit-event-manager' ),
+				'cancelRsvpRemoved'   => __( 'Your RSVP has been cancelled.', 'planit-event-manager' ),
 			)
 		);
 	}
@@ -276,7 +279,42 @@ class TWEC_Premium_Pillars {
 						'sanitize_callback' => 'absint',
 					),
 					'email'    => array(
-						'description'       => __( 'RSVP email address to remove.', 'planit-event-manager' ),
+						'description'       => __( 'RSVP email (staff or matching logged-in user only without a cancel token).', 'planit-event-manager' ),
+						'type'              => 'string',
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_email',
+					),
+					'token'    => array(
+						'description'       => __( 'Signed cancel token from the cancel email.', 'planit-event-manager' ),
+						'type'              => 'string',
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
+		register_rest_route(
+			'planit/v1',
+			'/rsvp/cancel-link',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'rest_rsvp_cancel_link' ),
+				'permission_callback' => array( __CLASS__, 'rest_permission_rsvp' ),
+				'args'                => array(
+					'nonce'    => array(
+						'description'       => __( 'REST cookie nonce (`wp_rest`).', 'planit-event-manager' ),
+						'type'              => 'string',
+						'required'          => false,
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'event_id' => array(
+						'description'       => __( 'Event ID.', 'planit-event-manager' ),
+						'type'              => 'integer',
+						'required'          => false,
+						'sanitize_callback' => 'absint',
+					),
+					'email'    => array(
+						'description'       => __( 'Email that may receive a cancel link.', 'planit-event-manager' ),
 						'type'              => 'string',
 						'required'          => false,
 						'sanitize_callback' => 'sanitize_email',
@@ -352,7 +390,8 @@ class TWEC_Premium_Pillars {
 	}
 
 	/**
-	 * RSVP intentionally allows anonymous users; legitimacy is enforced with the `wp_rest` nonce inside the callback.
+	 * RSVP create/cancel-link allow anonymous users. Create and cancel-link use the `wp_rest` nonce for CSRF;
+	 * cancel requires a signed token (or staff / matching logged-in email). Email alone is never proof of identity.
 	 *
 	 * @return true
 	 */
@@ -489,6 +528,7 @@ class TWEC_Premium_Pillars {
 			 * Fires after an attendee is appended to the waitlist.
 			 */
 			do_action( 'twec_rsvp_waitlisted', $event_id, $email, $name );
+			self::send_rsvp_cancel_link_email( $event_id, $email );
 			return new WP_REST_Response(
 				array(
 					'ok'       => true,
@@ -510,12 +550,16 @@ class TWEC_Premium_Pillars {
 		 */
 		do_action( 'twec_rsvp_recorded', $event_id, $email, $name );
 		self::issue_attendee_token( $event_id, $email );
+		self::send_rsvp_cancel_link_email( $event_id, $email );
 
 		return new WP_REST_Response( array( 'ok' => true ), 200 );
 	}
 
 	/**
 	 * Remove an RSVP email from confirmed list or waitlist; promote waitlist after a confirmed cancellation.
+	 *
+	 * Requires a signed cancel token from email, a logged-in user whose email matches, or staff with edit_posts.
+	 * A wp_rest nonce alone is not proof of identity.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response|WP_Error
@@ -532,18 +576,361 @@ class TWEC_Premium_Pillars {
 		if ( ! $nonce || ! wp_verify_nonce( $nonce, 'wp_rest' ) ) {
 			return new WP_Error( 'twec_bad_nonce', __( 'Invalid or missing nonce.', 'planit-event-manager' ), array( 'status' => 403 ) );
 		}
+
+		$token    = isset( $params['token'] ) ? sanitize_text_field( (string) $params['token'] ) : '';
 		$event_id = isset( $params['event_id'] ) ? (int) $params['event_id'] : 0;
 		$email    = isset( $params['email'] ) ? sanitize_email( (string) $params['email'] ) : '';
 
+		$auth = self::authorize_rsvp_cancel( $token, $event_id, $email );
+		if ( is_wp_error( $auth ) ) {
+			return $auth;
+		}
+		$event_id = (int) $auth['event_id'];
+		$email    = (string) $auth['email'];
+
+		$context = self::remove_rsvp_for_email( $event_id, $email );
+		if ( false === $context ) {
+			return new WP_REST_Response(
+				array(
+					'ok'      => true,
+					'removed' => false,
+				),
+				200
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'ok'      => true,
+				'removed' => true,
+				'context' => $context,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Email a signed cancel link when the address is on the event list. Always returns the same message (no enumeration).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function rest_rsvp_cancel_link( $request ) {
+		if ( ! self::is_licensed() ) {
+			return new WP_Error( 'twec_premium', __( 'Premium is not active or licensed.', 'planit-event-manager' ), array( 'status' => 403 ) );
+		}
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$params = $request->get_body_params();
+		}
+		$nonce = isset( $params['nonce'] ) ? sanitize_text_field( (string) $params['nonce'] ) : '';
+		if ( ! $nonce || ! wp_verify_nonce( $nonce, 'wp_rest' ) ) {
+			return new WP_Error( 'twec_bad_nonce', __( 'Invalid or missing nonce.', 'planit-event-manager' ), array( 'status' => 403 ) );
+		}
+		$event_id = isset( $params['event_id'] ) ? (int) $params['event_id'] : 0;
+		$email    = isset( $params['email'] ) ? sanitize_email( (string) $params['email'] ) : '';
+
+		$generic = array(
+			'ok'      => true,
+			'message' => __( 'If that email is on the list for this event, we sent a cancel link. Check your inbox.', 'planit-event-manager' ),
+		);
+
+		if ( $event_id <= 0 || '' === $email || ! is_email( $email ) || 'twec_event' !== get_post_type( $event_id ) ) {
+			return new WP_REST_Response( $generic, 200 );
+		}
+		if ( ! self::check_rsvp_cancel_link_rate_limit( $event_id, $email ) ) {
+			return new WP_Error( 'twec_rsvp_rate', __( 'Please wait a moment before requesting another cancel link.', 'planit-event-manager' ), array( 'status' => 429 ) );
+		}
+		if ( self::rsvp_email_is_listed( $event_id, $email ) ) {
+			self::send_rsvp_cancel_link_email( $event_id, $email );
+		}
+
+		return new WP_REST_Response( $generic, 200 );
+	}
+
+	/**
+	 * One-click cancel from the signed link in email.
+	 *
+	 * @return void
+	 */
+	public static function handle_rsvp_cancel_link() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Signed HMAC token proves ownership; no cookie session required.
+		if ( empty( $_GET[ self::RSVP_CANCEL_QUERY ] ) || is_admin() ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Token verified with hash_equals below.
+		$raw = isset( $_GET[ self::RSVP_CANCEL_QUERY ] ) ? sanitize_text_field( wp_unslash( (string) $_GET[ self::RSVP_CANCEL_QUERY ] ) ) : '';
+		if ( '' === $raw ) {
+			return;
+		}
+		$parsed = self::parse_rsvp_cancel_token( $raw );
+		if ( is_wp_error( $parsed ) ) {
+			wp_die( esc_html__( 'This cancel link is invalid or has expired.', 'planit-event-manager' ), esc_html__( 'Cancel RSVP', 'planit-event-manager' ), array( 'response' => 403 ) );
+		}
+		if ( ! self::is_licensed() ) {
+			wp_die( esc_html__( 'Premium is not active or licensed.', 'planit-event-manager' ), esc_html__( 'Cancel RSVP', 'planit-event-manager' ), array( 'response' => 403 ) );
+		}
+		$event_id = (int) $parsed['event_id'];
+		$email    = (string) $parsed['email'];
+		$context  = self::remove_rsvp_for_email( $event_id, $email );
+		$title    = get_the_title( $event_id );
+		if ( false === $context ) {
+			wp_die(
+				esc_html__( 'That RSVP was already cancelled or was not on the list.', 'planit-event-manager' ),
+				esc_html__( 'Cancel RSVP', 'planit-event-manager' ),
+				array( 'response' => 200 )
+			);
+		}
+		$msg = ( 'waitlist' === $context )
+			? __( "You've been removed from the waitlist.", 'planit-event-manager' )
+			: __( 'Your RSVP has been cancelled.', 'planit-event-manager' );
+		if ( '' !== $title ) {
+			$msg = sprintf(
+				/* translators: 1: confirmation message, 2: event title */
+				__( '%1$s (%2$s)', 'planit-event-manager' ),
+				$msg,
+				$title
+			);
+		}
+		wp_die( esc_html( $msg ), esc_html__( 'Cancel RSVP', 'planit-event-manager' ), array( 'response' => 200 ) );
+	}
+
+	/**
+	 * Authorize a cancel: signed token, matching logged-in email, or staff with edit_posts.
+	 *
+	 * @param string $token    Signed token (may be empty).
+	 * @param int    $event_id Event ID from the request (used when no token).
+	 * @param string $email    Email from the request (used when no token).
+	 * @return array{event_id:int,email:string}|WP_Error
+	 */
+	private static function authorize_rsvp_cancel( $token, $event_id, $email ) {
+		$token = (string) $token;
+		if ( '' !== $token ) {
+			$parsed = self::parse_rsvp_cancel_token( $token );
+			if ( is_wp_error( $parsed ) ) {
+				return new WP_Error( 'twec_rsvp_cancel_token', __( 'This cancel link is invalid or has expired.', 'planit-event-manager' ), array( 'status' => 403 ) );
+			}
+			return $parsed;
+		}
+
+		$event_id = (int) $event_id;
+		$email    = sanitize_email( (string) $email );
 		if ( $event_id <= 0 || '' === $email || ! is_email( $email ) || 'twec_event' !== get_post_type( $event_id ) ) {
 			return new WP_Error( 'twec_rsvp_args', __( 'Event and valid email are required.', 'planit-event-manager' ), array( 'status' => 400 ) );
+		}
+
+		if ( current_user_can( 'edit_posts' ) ) {
+			return array(
+				'event_id' => $event_id,
+				'email'    => $email,
+			);
+		}
+
+		if ( is_user_logged_in() ) {
+			$user = wp_get_current_user();
+			if ( $user && strtolower( (string) $user->user_email ) === strtolower( $email ) ) {
+				return array(
+					'event_id' => $event_id,
+					'email'    => $email,
+				);
+			}
+		}
+
+		return new WP_Error(
+			'twec_rsvp_cancel_auth',
+			__( 'Use the cancel link from your email, or request a new one from the event page.', 'planit-event-manager' ),
+			array( 'status' => 403 )
+		);
+	}
+
+	/**
+	 * Build a signed cancel token for an event + email.
+	 *
+	 * @param int    $event_id Event ID.
+	 * @param string $email    Attendee email.
+	 * @return string
+	 */
+	public static function create_rsvp_cancel_token( $event_id, $email ) {
+		$email   = strtolower( sanitize_email( (string) $email ) );
+		$payload = wp_json_encode(
+			array(
+				'e' => (int) $event_id,
+				'm' => $email,
+				'x' => time() + WEEK_IN_SECONDS,
+			)
+		);
+		$b64 = rtrim( strtr( base64_encode( (string) $payload ), '+/', '-_' ), '=' );
+		$mac = hash_hmac( 'sha256', $b64, wp_salt( 'twec_rsvp_cancel' ) );
+		return $b64 . '.' . $mac;
+	}
+
+	/**
+	 * Verify a signed cancel token.
+	 *
+	 * @param string $token Token from email or REST.
+	 * @return array{event_id:int,email:string}|WP_Error
+	 */
+	public static function parse_rsvp_cancel_token( $token ) {
+		$token = (string) $token;
+		$parts = explode( '.', $token, 2 );
+		if ( 2 !== count( $parts ) || '' === $parts[0] || '' === $parts[1] ) {
+			return new WP_Error( 'twec_rsvp_cancel_token', 'bad format' );
+		}
+		$b64 = (string) $parts[0];
+		$mac = (string) $parts[1];
+		$exp = hash_hmac( 'sha256', $b64, wp_salt( 'twec_rsvp_cancel' ) );
+		if ( ! hash_equals( $exp, $mac ) ) {
+			return new WP_Error( 'twec_rsvp_cancel_token', 'bad mac' );
+		}
+		$pad = $b64 . str_repeat( '=', ( 4 - ( strlen( $b64 ) % 4 ) ) % 4 );
+		$js  = base64_decode( strtr( $pad, '-_', '+/' ), true );
+		if ( false === $js || '' === $js ) {
+			return new WP_Error( 'twec_rsvp_cancel_token', 'bad payload' );
+		}
+		$data = json_decode( $js, true );
+		if ( ! is_array( $data ) || ! isset( $data['e'], $data['m'], $data['x'] ) ) {
+			return new WP_Error( 'twec_rsvp_cancel_token', 'bad json' );
+		}
+		$event_id = (int) $data['e'];
+		$email    = strtolower( sanitize_email( (string) $data['m'] ) );
+		$expires  = (int) $data['x'];
+		if ( $event_id <= 0 || '' === $email || ! is_email( $email ) || 'twec_event' !== get_post_type( $event_id ) ) {
+			return new WP_Error( 'twec_rsvp_cancel_token', 'bad event' );
+		}
+		if ( $expires < time() ) {
+			return new WP_Error( 'twec_rsvp_cancel_token', 'expired' );
+		}
+		return array(
+			'event_id' => $event_id,
+			'email'    => $email,
+		);
+	}
+
+	/**
+	 * Permalink with signed cancel query arg.
+	 *
+	 * @param int    $event_id Event ID.
+	 * @param string $email    Email.
+	 * @return string
+	 */
+	public static function get_rsvp_cancel_url( $event_id, $email ) {
+		$base = get_permalink( (int) $event_id );
+		if ( ! is_string( $base ) || '' === $base ) {
+			$base = home_url( '/' );
+		}
+		return add_query_arg( self::RSVP_CANCEL_QUERY, self::create_rsvp_cancel_token( $event_id, $email ), $base );
+	}
+
+	/**
+	 * Whether the email is confirmed or waitlisted for the event.
+	 *
+	 * @param int    $event_id Event ID.
+	 * @param string $email    Email.
+	 * @return bool
+	 */
+	private static function rsvp_email_is_listed( $event_id, $email ) {
+		$email = sanitize_email( (string) $email );
+		$list  = get_post_meta( (int) $event_id, self::RSVP_EMAILS_META, true );
+		$list  = is_array( $list ) ? $list : array();
+		$email_l = strtolower( $email );
+		foreach ( $list as $listed ) {
+			if ( strtolower( sanitize_email( (string) $listed ) ) === $email_l ) {
+				return true;
+			}
+		}
+		foreach ( self::get_rsvp_waitlist_rows( $event_id ) as $row ) {
+			if ( is_array( $row ) && isset( $row['email'] ) && sanitize_email( (string) $row['email'] ) === $email ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Rate-limit cancel-link requests (per IP + email + event).
+	 *
+	 * @param int    $event_id Event ID.
+	 * @param string $email    Email.
+	 * @return bool True when allowed.
+	 */
+	private static function check_rsvp_cancel_link_rate_limit( $event_id, $email ) {
+		$ip = '';
+		if ( isset( $_SERVER['REMOTE_ADDR'] ) ) {
+			$ip = sanitize_text_field( wp_unslash( (string) $_SERVER['REMOTE_ADDR'] ) );
+		}
+		$key   = 'twec_rsvp_cl_' . md5( strtolower( $email ) . '|' . (int) $event_id . '|' . $ip );
+		$count = (int) get_transient( $key );
+		if ( $count >= 3 ) {
+			return false;
+		}
+		set_transient( $key, $count + 1, HOUR_IN_SECONDS );
+		return true;
+	}
+
+	/**
+	 * Email the attendee a signed cancel link.
+	 *
+	 * @param int    $event_id Event ID.
+	 * @param string $email    Email.
+	 * @return bool
+	 */
+	public static function send_rsvp_cancel_link_email( $event_id, $email ) {
+		$event_id = (int) $event_id;
+		$email    = sanitize_email( (string) $email );
+		if ( $event_id <= 0 || '' === $email || ! is_email( $email ) ) {
+			return false;
+		}
+		$title = get_the_title( $event_id );
+		$url   = self::get_rsvp_cancel_url( $event_id, $email );
+		$subj  = sprintf(
+			/* translators: %s: event title */
+			__( 'Cancel your RSVP for %s', 'planit-event-manager' ),
+			$title ? $title : __( 'this event', 'planit-event-manager' )
+		);
+		$body    = '<p>' . esc_html__( 'Use this link to cancel your RSVP. Do not share it — anyone with the link can cancel for this email address.', 'planit-event-manager' ) . '</p>';
+		$body   .= '<p><a href="' . esc_url( $url ) . '">' . esc_html__( 'Cancel my RSVP', 'planit-event-manager' ) . '</a></p>';
+		$body   .= '<p>' . esc_html__( 'If you did not request this, you can ignore the message.', 'planit-event-manager' ) . '</p>';
+		$headers = array( 'Content-Type: text/html; charset=UTF-8' );
+		/**
+		 * Filters whether to send the RSVP cancel-link email.
+		 *
+		 * @param bool   $send     Default true.
+		 * @param int    $event_id Event ID.
+		 * @param string $email    Recipient.
+		 */
+		if ( ! (bool) apply_filters( 'twec_send_rsvp_cancel_link_email', true, $event_id, $email ) ) {
+			return false;
+		}
+		return (bool) wp_mail( $email, $subj, $body, $headers );
+	}
+
+	/**
+	 * Remove an email from confirmed RSVPs or the waitlist.
+	 *
+	 * @param int    $event_id Event ID.
+	 * @param string $email    Email.
+	 * @return string|false Context slug, or false when not found.
+	 */
+	private static function remove_rsvp_for_email( $event_id, $email ) {
+		$event_id = (int) $event_id;
+		$email    = sanitize_email( (string) $email );
+		if ( $event_id <= 0 || '' === $email ) {
+			return false;
 		}
 
 		$key  = self::RSVP_EMAILS_META;
 		$list = get_post_meta( $event_id, $key, true );
 		$list = is_array( $list ) ? array_values( $list ) : array();
 
-		$confirmed_idx = array_search( $email, $list, true );
+		$confirmed_idx = false;
+		$email_l       = strtolower( $email );
+		foreach ( $list as $i => $listed ) {
+			if ( strtolower( sanitize_email( (string) $listed ) ) === $email_l ) {
+				$confirmed_idx = $i;
+				$email         = sanitize_email( (string) $listed );
+				break;
+			}
+		}
 		if ( false !== $confirmed_idx ) {
 			unset( $list[ $confirmed_idx ] );
 			$list = array_values( array_map( 'strval', $list ) );
@@ -553,58 +940,34 @@ class TWEC_Premium_Pillars {
 			if ( class_exists( 'TWEC_Reminders' ) && is_callable( array( 'TWEC_Reminders', 'update_rsvp_optin' ) ) ) {
 				TWEC_Reminders::update_rsvp_optin( $event_id, $email, false );
 			}
-
 			do_action( 'twec_rsvp_cancelled', $event_id, $email, 'confirmed' );
 			self::maybe_promote_waitlist_for_event( $event_id );
-
-			return new WP_REST_Response(
-				array(
-					'ok'      => true,
-					'removed' => true,
-					'context' => 'confirmed',
-				),
-				200
-			);
+			return 'confirmed';
 		}
 
 		$wl_rows  = self::get_rsvp_waitlist_rows( $event_id );
 		$new_wl   = array();
 		$found_wl = false;
-
 		foreach ( $wl_rows as $row ) {
 			if ( ! is_array( $row ) || empty( $row['email'] ) ) {
 				continue;
 			}
 			$row_em = sanitize_email( (string) $row['email'] );
-			if ( $row_em === $email ) {
+			if ( strtolower( $row_em ) === strtolower( $email ) ) {
 				$found_wl = true;
+				$email    = $row_em;
 				continue;
 			}
 			$new_wl[] = $row;
 		}
-
 		if ( $found_wl ) {
 			self::save_rsvp_waitlist_rows( $event_id, $new_wl );
 			do_action( 'twec_rsvp_cancelled', $event_id, $email, 'waitlist' );
-			return new WP_REST_Response(
-				array(
-					'ok'      => true,
-					'removed' => true,
-					'context' => 'waitlist',
-				),
-				200
-			);
+			return 'waitlist';
 		}
 
 		do_action( 'twec_rsvp_cancelled', $event_id, $email, 'none' );
-
-		return new WP_REST_Response(
-			array(
-				'ok'      => true,
-				'removed' => false,
-			),
-			200
-		);
+		return false;
 	}
 
 	/**
@@ -665,9 +1028,9 @@ class TWEC_Premium_Pillars {
 			return '';
 		}
 		self::enqueue_rsvp_script();
-		$rest        = esc_url( rest_url( 'planit/v1/rsvp' ) );
-		$rest_cancel = esc_url( rest_url( 'planit/v1/rsvp/cancel' ) );
-		$nonce       = wp_create_nonce( 'wp_rest' );
+		$rest             = esc_url( rest_url( 'planit/v1/rsvp' ) );
+		$rest_cancel_link = esc_url( rest_url( 'planit/v1/rsvp/cancel-link' ) );
+		$nonce            = wp_create_nonce( 'wp_rest' );
 		ob_start();
 		?>
 		<div class="twec-rsvp">
@@ -676,7 +1039,7 @@ class TWEC_Premium_Pillars {
 			<p><label><input type="checkbox" class="twec-rsvp-remind" value="1" checked="checked" /> <?php esc_html_e( 'Remind me before the event', 'planit-event-manager' ); ?></label></p>
 			<p class="twec-rsvp-actions">
 				<button type="button" class="button button-primary twec-rsvp-send" data-endpoint="<?php echo esc_url( $rest ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>" data-event="<?php echo (int) $eid; ?>"><?php esc_html_e( 'RSVP', 'planit-event-manager' ); ?></button>
-				<button type="button" class="button twec-rsvp-cancel" data-cancel-endpoint="<?php echo esc_url( $rest_cancel ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>" data-event="<?php echo (int) $eid; ?>"><?php esc_html_e( 'Cancel my RSVP', 'planit-event-manager' ); ?></button>
+				<button type="button" class="button twec-rsvp-cancel" data-cancel-endpoint="<?php echo esc_url( $rest_cancel_link ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>" data-event="<?php echo (int) $eid; ?>"><?php esc_html_e( 'Email me a cancel link', 'planit-event-manager' ); ?></button>
 			</p>
 			<p class="twec-rsvp-message" style="display:none;" role="status"></p>
 		</div>
